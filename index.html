@@ -45,8 +45,9 @@ h3{margin:18px 0 6px}
 <div id="app"></div><div id="modal"></div><div id="toast" class="toast" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="config.js"></script>
 <script>
+const SUPABASE_URL="https://gzqgfzwhijmqmizgqgmh.supabase.co",SUPABASE_KEY="sb_publishable_uBd26vx07QMVkkruZ-2MPA_80EWXceF";
+const STAFF_CODE='staff123',OWNER_CODE='owner123';
 const S={me:null,tab:'shop',cart:{},q:'',mode:'cust',signup:false,f:{fulfil:'delivery',pay:'cash',house:'',street:'',landmark:''}};
 const data={items:[],orders:[],users:[],settings:[]};
 let DB=true;
@@ -101,8 +102,8 @@ $('#app').innerHTML=`<header class="top"><b>MINA RETAIL</b><span class="mu">${es
 function shopList(){const q=S.q.toLowerCase();
 const a=data.items.filter(i=>!q||(i.name+' '+i.cat).toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
 if(!a.length)return '<p class="mu">No items found yet. Please check back soon.</p>';
-return a.map(i=>{const n=S.cart[i.id]||0;return `<div class="card row"><div><b>${esc(i.name)}</b><div class="mu sm">${esc(i.cat)} · ${inr(i.price)}${i.unit?' / '+esc(i.unit):''}${lowTxt(i)}</div></div>${soldOut(i)?'<span class="tag">Out of stock</span>':n?`<div class="step"><button onclick="add('${i.id}',-1)">−</button><b>${n}</b><button onclick="add('${i.id}',1)">+</button></div>`:`<button class="b" onclick="add('${i.id}',1)">Add</button>`}</div>`}).join('')}
-function add(id,d){const it=data.items.find(x=>x.id===id),mx=it&&it.stock!=null?Number(it.stock):99,n=(S.cart[id]||0)+d;if(d>0&&n>mx){toast(mx>0?'Only '+mx+' left in stock.':'Out of stock.');return}if(n<=0)delete S.cart[id];else S.cart[id]=n;
+return a.map(i=>{const n=S.cart[i.id]||0;return `<div class="card row"><div><b>${esc(i.name)}</b><div class="mu sm">${esc(i.cat)} · ${inr(i.price)}${i.unit?' / '+esc(i.unit):''}</div></div>${i.inStock===false?'<span class="tag">Out of stock</span>':n?`<div class="step"><button onclick="add('${i.id}',-1)">−</button><b>${n}</b><button onclick="add('${i.id}',1)">+</button></div>`:`<button class="b" onclick="add('${i.id}',1)">Add</button>`}</div>`}).join('')}
+function add(id,d){const n=(S.cart[id]||0)+d;if(n<=0)delete S.cart[id];else S.cart[id]=n;
 if(S.tab==='shop'){$('#shoplist').innerHTML=shopList();const c=$('#cartTab');if(c)c.textContent='Cart ('+cartCount()+')'}else render()}
 function cartView(){const L=cartLines();if(!L.length)return '<p class="mu">Your cart is empty.</p>';
 const f=S.f,m=S.me;if(f.init!==m.id){const a=m.addr||{};Object.assign(f,{house:a.house||'',street:a.street||'',landmark:a.landmark||'',init:m.id})}
@@ -119,9 +120,6 @@ let addr=null;
 if(f.fulfil==='delivery'){if(!f.house.trim()||!f.street.trim()){e.textContent='Please enter your house number and street / area.';return}
 addr={house:f.house.trim(),street:f.street.trim(),landmark:f.landmark.trim()}}
 const o={id:uid('o'),uid:m.id,name:m.name,phone:m.phone,lines:L,total:L.reduce((s,l)=>s+l.price*l.qty,0),fulfil:f.fulfil,pay:f.pay,paid:false,upi:f.pay==='online'?'awaiting':null,ref:Math.random().toString(36).slice(2,6).toUpperCase(),status:'new',addr,ts:Date.now(),month:new Date().toLocaleDateString('en-CA').slice(0,7)};
-{const {error}=await sb.rpc('reduce_stock',{lines:L.map(l=>({id:l.id,name:l.name,qty:l.qty}))});
-if(error&&error.code!=='PGRST202'){const msg=/^Not enough stock/.test(error.message||'')?error.message+'. Please reduce the quantity.':'Could not place the order. Please try again.';await load();const e2=$('#err');if(e2)e2.textContent=msg;return}
-await load()}
 if(!(await put('orders',o)))return;
 if(addr&&JSON.stringify(addr)!==JSON.stringify(m.addr))await put('users',{...m,addr});
 S.cart={};S.tab='my';toast(o.pay==='online'?'Order placed. Please pay with UPI below.':'Order placed. Thank you!');render()}
@@ -144,8 +142,6 @@ function markPaid(id){const o=data.orders.find(x=>x.id===id);if(o)put('orders',{
 function claimPaid(id){const o=data.orders.find(x=>x.id===id);if(o)put('orders',{...o,upi:'claimed'})}
 function settingsView(){const s=getSet();return `<h3 style="margin-top:12px">Online payment (UPI)</h3><div class="card"><label>Shop UPI ID<input id="su" value="${esc(s.upi||'')}" placeholder="yourshop@bank"></label><label>Name shown in the UPI app<input id="sn" value="${esc(s.name||'MINA RETAIL')}"></label><p class="err" id="ierr"></p><button class="b" onclick="saveSet()">Save</button><p class="mu sm">Use a business or merchant UPI ID from your bank. Leave it empty to turn off UPI payment at checkout.</p></div>`}
 async function saveSet(){const u=$('#su').value.trim(),n=$('#sn').value.trim()||'MINA RETAIL';if(u&&!/^[\w.\-]{2,}@[\w.\-]{2,}$/.test(u)){$('#ierr').textContent='That doesn’t look like a UPI ID. It should look like name@bank.';return}if(await put('settings',{id:'shop',upi:u,name:n}))toast('Saved.')}
-const soldOut=i=>i.inStock===false||(i.stock!=null&&Number(i.stock)<=0);
-const lowTxt=i=>{const k=i.stock==null?null:Number(i.stock);return k!==null&&k>0&&k<=5?' · <b style="color:#c0392b">Only '+k+' left</b>':''};
 function adv(id){const o=data.orders.find(x=>x.id===id);if(!o)return;const n=o.status==='new'?(o.fulfil==='delivery'?'sent':'ready'):'done';put('orders',{...o,status:n,paid:o.paid||(n==='done'&&o.pay==='cash')})}
 function tabBody(os){const m={};os.sort((a,b)=>a.ts-b.ts).forEach(o=>(m[o.month]=m[o.month]||[]).push(o));
 return Object.keys(m).sort().map(k=>`<div class="mh row"><b>${k}</b><b>${inr(m[k].reduce((s,o)=>s+o.total,0))}</b></div>`+m[k].map(o=>`<div class="row sm"><span class="mu">${dshort(o.ts)} · ${esc(o.lines.map(l=>l.name+' ×'+l.qty).join(', '))}</span><span>${inr(o.total)}</span></div>`).join('')).join('')}
@@ -153,17 +149,15 @@ const dueOrders=u=>data.orders.filter(o=>o.pay==='month'&&!o.paid&&(!u||o.uid===
 async function settle(u){for(const o of dueOrders(u))await put('orders',{...o,paid:true})}
 
 /* ---------- worker ---------- */
-function editItem(id){const i=data.items.find(x=>x.id===id)||{name:'',cat:'Groceries',price:'',unit:'',inStock:true};window.EDIT0=i.stock==null?'':String(i.stock);
-$('#modal').innerHTML=`<div class="ov"><div class="card dlg"><h3 style="margin-top:0">${id?'Edit':'Add'} item</h3><label>Name<input id="in" value="${esc(i.name)}"></label><label>Category<input id="ic" value="${esc(i.cat)}"></label><label>Price (₹)<input id="ip" inputmode="decimal" value="${esc(i.price)}"></label><label>Unit (kg, packet, litre…)<input id="iu" value="${esc(i.unit)}"></label><label>Stock quantity (leave empty if you don’t count this item)<input id="ist" inputmode="numeric" value="${i.stock==null?'':esc(i.stock)}"></label><label class="rad"><input type="checkbox" id="is" ${i.inStock!==false?'checked':''}>Available for sale</label><p class="err" id="ierr"></p><div class="row"><button class="b" onclick="saveItem('${id||''}')">Save</button><button class="g" onclick="closeM()">Cancel</button>${id?`<button class="g dng" onclick="delItem('${id}')">Delete</button>`:''}</div></div></div>`}
+function editItem(id){const i=data.items.find(x=>x.id===id)||{name:'',cat:'Groceries',price:'',unit:'',inStock:true};
+$('#modal').innerHTML=`<div class="ov"><div class="card dlg"><h3 style="margin-top:0">${id?'Edit':'Add'} item</h3><label>Name<input id="in" value="${esc(i.name)}"></label><label>Category<input id="ic" value="${esc(i.cat)}"></label><label>Price (₹)<input id="ip" inputmode="decimal" value="${esc(i.price)}"></label><label>Unit (kg, packet, litre…)<input id="iu" value="${esc(i.unit)}"></label><label class="rad"><input type="checkbox" id="is" ${i.inStock!==false?'checked':''}>In stock</label><p class="err" id="ierr"></p><div class="row"><button class="b" onclick="saveItem('${id||''}')">Save</button><button class="g" onclick="closeM()">Cancel</button>${id?`<button class="g dng" onclick="delItem('${id}')">Delete</button>`:''}</div></div></div>`}
 const closeM=()=>$('#modal').innerHTML='';
 async function saveItem(id){const n=$('#in').value.trim(),p=parseFloat($('#ip').value);
 if(!n||!(p>=0)){$('#ierr').textContent='Enter a name and a valid price.';return}
-const sr=$('#ist').value.trim(),sk=sr===''?null:Number(sr);if(sk!==null&&!(Number.isInteger(sk)&&sk>=0)){$('#ierr').textContent='Stock must be a whole number, 0 or more.';return}
-const c0=data.items.find(x=>x.id===id),sf=(sr===window.EDIT0&&c0)?(c0.stock==null?null:c0.stock):sk;
-if(await put('items',{id:id||uid('i'),name:n,cat:$('#ic').value.trim()||'Groceries',price:p,unit:$('#iu').value.trim(),inStock:$('#is').checked,stock:sf}))closeM()}
+if(await put('items',{id:id||uid('i'),name:n,cat:$('#ic').value.trim()||'Groceries',price:p,unit:$('#iu').value.trim(),inStock:$('#is').checked}))closeM()}
 async function delItem(id){if(await rm('items',id))closeM()}
 async function sample(){const s=[['Basmati rice','Groceries',95,'kg'],['Toor dal','Groceries',150,'kg'],['Sugar','Groceries',46,'kg'],['Atta (wheat flour)','Groceries',52,'kg'],['Sunflower oil','Groceries',140,'litre'],['Tea powder','Groceries',120,'250 g'],['Milk','Dairy',27,'packet'],['Eggs','Dairy',78,'dozen'],['Potato chips','Snacks',20,'packet'],['Biscuits','Snacks',10,'packet'],['Namkeen mixture','Snacks',60,'packet'],['Soft drink','Beverages',40,'bottle']];
-for(const x of s)await put('items',{id:uid('i'),name:x[0],cat:x[1],price:x[2],unit:x[3],inStock:true,stock:50})}
+for(const x of s)await put('items',{id:uid('i'),name:x[0],cat:x[1],price:x[2],unit:x[3],inStock:true})}
 
 function custList(){const q=(S.cq||'').toLowerCase().trim();const a=data.users.filter(u=>!q||(u.name+' '+u.phone).toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
 if(!a.length)return '<p class="mu">No customers found.</p>';
@@ -204,7 +198,7 @@ tab:()=>{const os=dueOrders(S.me.id);if(!os.length)return '<p class="mu">Nothing
 return `<div class="card"><div class="row"><b>Total due</b><b class="big">${inr(os.reduce((s,o)=>s+o.total,0))}</b></div>${tabBody(os)}</div><p class="mu sm">Please pay this total to the shop at the end of the month.</p>`},
 orders:()=>{const a=data.orders.filter(o=>o.fulfil==='delivery'&&o.status!=='done').sort((a,b)=>a.ts-b.ts);return `<h3 style="margin-top:12px">Deliveries to do (${a.length})</h3>`+(a.length?a.map(o=>orderCard(o,true)).join(''):'<p class="mu">No pending deliveries.</p>')},
 reserved:()=>{const a=data.orders.filter(o=>o.fulfil==='reserve'&&o.status!=='done').sort((a,b)=>a.ts-b.ts);return `<h3 style="margin-top:12px">Reserved items (${a.length})</h3>`+(a.length?a.map(o=>orderCard(o,true)).join(''):'<p class="mu">No reservations waiting.</p>')},
-items:()=>{const a=[...data.items].sort((a,b)=>a.name.localeCompare(b.name));return `<div class="row"><h3>Items (${a.length})</h3><button class="b" onclick="editItem()">+ Add item</button></div>`+(a.length?a.map(i=>`<div class="card row"><div><b>${esc(i.name)}</b><div class="mu sm">${esc(i.cat)} · ${inr(i.price)}${i.unit?' / '+esc(i.unit):''}${i.inStock===false?' · not for sale':''}${i.stock!=null?' · <b'+(Number(i.stock)<=5?' style="color:#c0392b"':'')+'>Stock: '+Number(i.stock)+'</b>':''}</div></div><button class="g" onclick="editItem('${i.id}')">Edit</button></div>`).join(''):'<p class="mu">No items yet.</p><button class="g" onclick="sample()">Load sample items (edit prices later)</button>')},
+items:()=>{const a=[...data.items].sort((a,b)=>a.name.localeCompare(b.name));return `<div class="row"><h3>Items (${a.length})</h3><button class="b" onclick="editItem()">+ Add item</button></div>`+(a.length?a.map(i=>`<div class="card row"><div><b>${esc(i.name)}</b><div class="mu sm">${esc(i.cat)} · ${inr(i.price)}${i.unit?' / '+esc(i.unit):''}${i.inStock===false?' · out of stock':''}</div></div><button class="g" onclick="editItem('${i.id}')">Edit</button></div>`).join(''):'<p class="mu">No items yet.</p><button class="g" onclick="sample()">Load sample items (edit prices later)</button>')},
 tabs:()=>{const g={};dueOrders().forEach(o=>{(g[o.uid]=g[o.uid]||{name:o.name,phone:o.phone,uid:o.uid,os:[],t:0}).os.push(o);g[o.uid].t+=o.total});const a=Object.values(g);
 return `<h3 style="margin-top:12px">Month-end tabs due</h3>`+(a.length?a.map(c=>`<div class="card"><div class="row"><b>${esc(c.name)} · ${esc(c.phone)}</b><b>${inr(c.t)}</b></div>${tabBody(c.os)}<button class="b" style="margin-top:8px" onclick="settle('${c.uid}')">Mark all as paid</button></div>`).join(''):'<p class="mu">No outstanding tabs.</p>')},
 customers:()=>`<input class="search" placeholder="Search by name or phone…" value="${esc(S.cq||'')}" oninput="S.cq=this.value;$('#custlist').innerHTML=custList()"><div id="custlist">${custList()}</div>`,
